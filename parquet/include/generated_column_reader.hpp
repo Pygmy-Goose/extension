@@ -42,7 +42,8 @@ public:
 		}
 	};
 
-	void InitializeRead(const std::vector<ColumnChunk> &columns, TProtocol &protocol_p) override {
+	void InitializeRead(idx_t row_group_idx_p, const std::vector<ColumnChunk> &columns,
+	                    TProtocol &protocol_p) override {
 		return;
 	};
 	void Skip(idx_t num_values) override {
