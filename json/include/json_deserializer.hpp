@@ -21,13 +21,12 @@ private:
 
 	// Get the current json value
 	inline yyjson_val *Current() { return stack.back(); };
-
-	// Set the 'tag' of the property to read
-	void SetTag(const char* tag) final;
-
 	yyjson_val* GetNextValue();
 
 	void ThrowTypeError(yyjson_val* val, const char* expected);
+
+	// Set the 'tag' of the property to read
+	void SetTag(const char* tag) final;
 
 	//===--------------------------------------------------------------------===//
 	// Nested Types Hooks
