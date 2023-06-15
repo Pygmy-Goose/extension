@@ -1,8 +1,7 @@
 #define DUCKDB_EXTENSION_MAIN
 
-#include "parquet-extension.hpp"
-
 #include "duckdb.hpp"
+#include "parquet_extension.hpp"
 #include "parquet_metadata.hpp"
 #include "parquet_reader.hpp"
 #include "parquet_writer.hpp"
@@ -125,7 +124,7 @@ struct ParquetWriteGlobalState : public GlobalFunctionData {
 
 struct ParquetWriteLocalState : public LocalFunctionData {
 	explicit ParquetWriteLocalState(ClientContext &context, const vector<LogicalType> &types)
-	    : buffer(Allocator::Get(context), types) {
+	    : buffer(BufferAllocator::Get(context), types) {
 	}
 
 	ColumnDataCollection buffer;
@@ -412,8 +411,9 @@ public:
 		bind_data.parquet_options.Serialize(writer);
 	}
 
-	static unique_ptr<FunctionData> ParquetScanDeserialize(ClientContext &context, FieldReader &reader,
+	static unique_ptr<FunctionData> ParquetScanDeserialize(PlanDeserializationState &state, FieldReader &reader,
 	                                                       TableFunction &function) {
+		auto &context = state.context;
 		auto files = reader.ReadRequiredList<string>();
 		auto types = reader.ReadRequiredSerializableList<LogicalType, LogicalType>();
 		auto names = reader.ReadRequiredList<string>();
