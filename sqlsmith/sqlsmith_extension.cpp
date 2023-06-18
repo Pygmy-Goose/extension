@@ -1,6 +1,6 @@
 #define DUCKDB_EXTENSION_MAIN
 
-#include "sqlsmith-extension.hpp"
+#include "sqlsmith_extension.hpp"
 #include "sqlsmith.hh"
 #include "statement_simplifier.hpp"
 #include "fuzzyduck.hpp"
@@ -157,7 +157,17 @@ static void FuzzyDuckFunction(ClientContext &context, TableFunctionInput &data_p
 	data.finished = true;
 }
 
-void SQLSmithExtension::Load(DuckDB &db) {
+static void FuzzAllFunctions(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
+	auto &data = data_p.bind_data->CastNoConst<FuzzyDuckFunctionData>();
+	if (data.finished) {
+		return;
+	}
+
+	data.fuzzer.FuzzAllFunctions();
+	data.finished = true;
+}
+
+void SqlsmithExtension::Load(DuckDB &db) {
 	auto &db_instance = *db.instance;
 
 	TableFunction sqlsmith_func("sqlsmith", {}, SQLSmithFunction, SQLSmithBind);
@@ -179,11 +189,18 @@ void SQLSmithExtension::Load(DuckDB &db) {
 	fuzzy_duck_fun.named_parameters["verbose_output"] = LogicalType::BOOLEAN;
 	ExtensionUtil::RegisterFunction(db_instance, fuzzy_duck_fun);
 
+	TableFunction fuzz_all_functions("fuzz_all_functions", {}, FuzzAllFunctions, FuzzyDuckBind);
+	fuzz_all_functions.named_parameters["seed"] = LogicalType::INTEGER;
+	fuzz_all_functions.named_parameters["log"] = LogicalType::VARCHAR;
+	fuzz_all_functions.named_parameters["complete_log"] = LogicalType::VARCHAR;
+	fuzz_all_functions.named_parameters["verbose_output"] = LogicalType::BOOLEAN;
+	ExtensionUtil::RegisterFunction(db_instance, fuzz_all_functions);
+
 	TableFunction reduce_sql_function("reduce_sql_statement", {LogicalType::VARCHAR}, ReduceSQLFunction, ReduceSQLBind);
 	ExtensionUtil::RegisterFunction(db_instance, reduce_sql_function);
 }
 
-std::string SQLSmithExtension::Name() {
+std::string SqlsmithExtension::Name() {
 	return "sqlsmith";
 }
 
@@ -193,7 +210,7 @@ extern "C" {
 
 DUCKDB_EXTENSION_API void sqlsmith_init(duckdb::DatabaseInstance &db) {
 	duckdb::DuckDB db_wrapper(db);
-	db_wrapper.LoadExtension<duckdb::SQLSmithExtension>();
+	db_wrapper.LoadExtension<duckdb::SqlsmithExtension>();
 }
 
 DUCKDB_EXTENSION_API const char *sqlsmith_version() {
