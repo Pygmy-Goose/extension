@@ -1,5 +1,5 @@
 #define DUCKDB_EXTENSION_MAIN
-#include "tpcds-extension.hpp"
+#include "tpcds_extension.hpp"
 
 #include "dsdgen.hpp"
 
@@ -18,6 +18,7 @@ struct DSDGenFunctionData : public TableFunctionData {
 
 	bool finished = false;
 	double sf = 0;
+	string catalog = INVALID_CATALOG;
 	string schema = DEFAULT_SCHEMA;
 	string suffix;
 	bool overwrite = false;
@@ -30,6 +31,8 @@ static duckdb::unique_ptr<FunctionData> DsdgenBind(ClientContext &context, Table
 	for (auto &kv : input.named_parameters) {
 		if (kv.first == "sf") {
 			result->sf = kv.second.GetValue<double>();
+		} else if (kv.first == "catalog") {
+			result->catalog = StringValue::Get(kv.second);
 		} else if (kv.first == "schema") {
 			result->schema = StringValue::Get(kv.second);
 		} else if (kv.first == "suffix") {
@@ -50,8 +53,8 @@ static void DsdgenFunction(ClientContext &context, TableFunctionInput &data_p, D
 	if (data.finished) {
 		return;
 	}
-	tpcds::DSDGenWrapper::CreateTPCDSSchema(context, data.schema, data.suffix, data.keys, data.overwrite);
-	tpcds::DSDGenWrapper::DSDGen(data.sf, context, data.schema, data.suffix);
+	tpcds::DSDGenWrapper::CreateTPCDSSchema(context, data.catalog, data.schema, data.suffix, data.keys, data.overwrite);
+	tpcds::DSDGenWrapper::DSDGen(data.sf, context, data.catalog, data.schema, data.suffix);
 
 	data.finished = true;
 }
@@ -87,7 +90,7 @@ static void TPCDSQueryFunction(ClientContext &context, TableFunctionInput &data_
 	}
 	idx_t chunk_count = 0;
 	while (data.offset < tpcds_queries && chunk_count < STANDARD_VECTOR_SIZE) {
-		auto query = TPCDSExtension::GetQuery(data.offset + 1);
+		auto query = TpcdsExtension::GetQuery(data.offset + 1);
 		// "query_nr", PhysicalType::INT32
 		output.SetValue(0, chunk_count, Value::INTEGER((int32_t)data.offset + 1));
 		// "query", PhysicalType::VARCHAR
@@ -125,7 +128,7 @@ static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput 
 	while (data.offset < total_answers && chunk_count < STANDARD_VECTOR_SIZE) {
 		idx_t cur_query = data.offset % tpcds_queries;
 		idx_t cur_sf = data.offset / tpcds_queries;
-		auto answer = TPCDSExtension::GetAnswer(scale_factors[cur_sf], cur_query + 1);
+		auto answer = TpcdsExtension::GetAnswer(scale_factors[cur_sf], cur_query + 1);
 		// "query_nr", PhysicalType::INT32
 		output.SetValue(0, chunk_count, Value::INTEGER((int32_t)cur_query + 1));
 		// "scale_factor", PhysicalType::DOUBLE
@@ -143,13 +146,14 @@ static string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters 
 	return tpcds::DSDGenWrapper::GetQuery(index);
 }
 
-void TPCDSExtension::Load(DuckDB &db) {
+void TpcdsExtension::Load(DuckDB &db) {
 	auto &db_instance = *db.instance;
 
 	TableFunction dsdgen_func("dsdgen", {}, DsdgenFunction, DsdgenBind);
 	dsdgen_func.named_parameters["sf"] = LogicalType::DOUBLE;
 	dsdgen_func.named_parameters["overwrite"] = LogicalType::BOOLEAN;
 	dsdgen_func.named_parameters["keys"] = LogicalType::BOOLEAN;
+	dsdgen_func.named_parameters["catalog"] = LogicalType::VARCHAR;
 	dsdgen_func.named_parameters["schema"] = LogicalType::VARCHAR;
 	dsdgen_func.named_parameters["suffix"] = LogicalType::VARCHAR;
 	ExtensionUtil::RegisterFunction(db_instance, dsdgen_func);
@@ -168,15 +172,15 @@ void TPCDSExtension::Load(DuckDB &db) {
 	ExtensionUtil::RegisterFunction(db_instance, tpcds_query_answer_func);
 }
 
-std::string TPCDSExtension::GetQuery(int query) {
+std::string TpcdsExtension::GetQuery(int query) {
 	return tpcds::DSDGenWrapper::GetQuery(query);
 }
 
-std::string TPCDSExtension::GetAnswer(double sf, int query) {
+std::string TpcdsExtension::GetAnswer(double sf, int query) {
 	return tpcds::DSDGenWrapper::GetAnswer(sf, query);
 }
 
-std::string TPCDSExtension::Name() {
+std::string TpcdsExtension::Name() {
 	return "tpcds";
 }
 
@@ -185,7 +189,7 @@ std::string TPCDSExtension::Name() {
 extern "C" {
 DUCKDB_EXTENSION_API void tpcds_init(duckdb::DatabaseInstance &db) {
 	duckdb::DuckDB db_wrapper(db);
-	db_wrapper.LoadExtension<duckdb::TPCDSExtension>();
+	db_wrapper.LoadExtension<duckdb::TpcdsExtension>();
 }
 
 DUCKDB_EXTENSION_API const char *tpcds_version() {

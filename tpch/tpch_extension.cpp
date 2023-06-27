@@ -1,6 +1,6 @@
 #define DUCKDB_EXTENSION_MAIN
 
-#include "tpch-extension.hpp"
+#include "tpch_extension.hpp"
 
 #ifndef DUCKDB_AMALGAMATION
 #include "duckdb/function/table_function.hpp"
@@ -20,6 +20,7 @@ struct DBGenFunctionData : public TableFunctionData {
 
 	bool finished = false;
 	double sf = 0;
+	string catalog = INVALID_CATALOG;
 	string schema = DEFAULT_SCHEMA;
 	string suffix;
 	bool overwrite = false;
@@ -33,6 +34,8 @@ static duckdb::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableF
 	for (auto &kv : input.named_parameters) {
 		if (kv.first == "sf") {
 			result->sf = DoubleValue::Get(kv.second);
+		} else if (kv.first == "catalog") {
+			result->catalog = StringValue::Get(kv.second);
 		} else if (kv.first == "schema") {
 			result->schema = StringValue::Get(kv.second);
 		} else if (kv.first == "suffix") {
@@ -59,8 +62,9 @@ static void DbgenFunction(ClientContext &context, TableFunctionInput &data_p, Da
 	if (data.finished) {
 		return;
 	}
-	tpch::DBGenWrapper::CreateTPCHSchema(context, data.schema, data.suffix);
-	tpch::DBGenWrapper::LoadTPCHData(context, data.sf, data.schema, data.suffix, data.children, data.step);
+	tpch::DBGenWrapper::CreateTPCHSchema(context, data.catalog, data.schema, data.suffix);
+	tpch::DBGenWrapper::LoadTPCHData(context, data.sf, data.catalog, data.schema, data.suffix, data.children,
+	                                 data.step);
 
 	data.finished = true;
 }
@@ -152,12 +156,13 @@ static string PragmaTpchQuery(ClientContext &context, const FunctionParameters &
 	return tpch::DBGenWrapper::GetQuery(index);
 }
 
-void TPCHExtension::Load(DuckDB &db) {
+void TpchExtension::Load(DuckDB &db) {
 	auto &db_instance = *db.instance;
 
 	TableFunction dbgen_func("dbgen", {}, DbgenFunction, DbgenBind);
 	dbgen_func.named_parameters["sf"] = LogicalType::DOUBLE;
 	dbgen_func.named_parameters["overwrite"] = LogicalType::BOOLEAN;
+	dbgen_func.named_parameters["catalog"] = LogicalType::VARCHAR;
 	dbgen_func.named_parameters["schema"] = LogicalType::VARCHAR;
 	dbgen_func.named_parameters["suffix"] = LogicalType::VARCHAR;
 	dbgen_func.named_parameters["children"] = LogicalType::UINTEGER;
@@ -177,15 +182,15 @@ void TPCHExtension::Load(DuckDB &db) {
 	ExtensionUtil::RegisterFunction(db_instance, tpch_query_answer_func);
 }
 
-std::string TPCHExtension::GetQuery(int query) {
+std::string TpchExtension::GetQuery(int query) {
 	return tpch::DBGenWrapper::GetQuery(query);
 }
 
-std::string TPCHExtension::GetAnswer(double sf, int query) {
+std::string TpchExtension::GetAnswer(double sf, int query) {
 	return tpch::DBGenWrapper::GetAnswer(sf, query);
 }
 
-std::string TPCHExtension::Name() {
+std::string TpchExtension::Name() {
 	return "tpch";
 }
 
@@ -195,7 +200,7 @@ extern "C" {
 
 DUCKDB_EXTENSION_API void tpch_init(duckdb::DatabaseInstance &db) {
 	duckdb::DuckDB db_wrapper(db);
-	db_wrapper.LoadExtension<duckdb::TPCHExtension>();
+	db_wrapper.LoadExtension<duckdb::TpchExtension>();
 }
 
 DUCKDB_EXTENSION_API const char *tpch_version() {
