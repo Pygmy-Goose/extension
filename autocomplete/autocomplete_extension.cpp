@@ -1,5 +1,6 @@
 #define DUCKDB_EXTENSION_MAIN
 
+#include "autocomplete_extension.hpp"
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -9,10 +10,9 @@
 #include "duckdb/function/table_function.hpp"
 #include "duckdb/main/client_context.hpp"
 #include "duckdb/main/client_data.hpp"
+#include "duckdb/main/extension_util.hpp"
 #include "duckdb/parser/keyword_helper.hpp"
 #include "duckdb/parser/parser.hpp"
-#include "sql_auto_complete-extension.hpp"
-#include "duckdb/main/extension_util.hpp"
 
 namespace duckdb {
 
@@ -33,7 +33,7 @@ struct SQLAutoCompleteData : public GlobalTableFunctionState {
 };
 
 struct AutoCompleteCandidate {
-	AutoCompleteCandidate(string candidate_p, int32_t score_bonus = 0)
+	explicit AutoCompleteCandidate(string candidate_p, int32_t score_bonus = 0)
 	    : candidate(std::move(candidate_p)), score_bonus(score_bonus) {
 	}
 
@@ -179,7 +179,7 @@ static vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, str
 	auto &fs = FileSystem::GetFileSystem(context);
 	string search_dir;
 	D_ASSERT(last_pos >= prefix.size());
-	auto is_path_absolute = FileSystem::IsPathAbsolute(prefix);
+	auto is_path_absolute = fs.IsPathAbsolute(prefix);
 	for (idx_t i = prefix.size(); i > 0; i--, last_pos--) {
 		if (prefix[i - 1] == '/' || prefix[i - 1] == '\\') {
 			search_dir = prefix.substr(0, i - 1);
@@ -190,7 +190,7 @@ static vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, str
 	if (search_dir.empty()) {
 		search_dir = is_path_absolute ? "/" : ".";
 	} else {
-		search_dir = fs.ExpandPath(search_dir, FileOpener::Get(context));
+		search_dir = fs.ExpandPath(search_dir);
 	}
 	vector<AutoCompleteCandidate> result;
 	fs.ListFiles(search_dir, [&](const string &fname, bool is_dir) {
@@ -361,6 +361,9 @@ standard_suggestion:
 
 static duckdb::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &context, TableFunctionBindInput &input,
                                                             vector<LogicalType> &return_types, vector<string> &names) {
+	if (input.inputs[0].IsNull()) {
+		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+	}
 	names.emplace_back("suggestion");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -403,12 +406,12 @@ static void LoadInternal(DatabaseInstance &db) {
 	                                SQLAutoCompleteBind, SQLAutoCompleteInit);
 	ExtensionUtil::RegisterFunction(db, auto_complete_fun);
 }
-void SQLAutoCompleteExtension::Load(DuckDB &db) {
+void AutocompleteExtension::Load(DuckDB &db) {
 	LoadInternal(*db.instance);
 }
 
-std::string SQLAutoCompleteExtension::Name() {
-	return "sql_auto_complete";
+std::string AutocompleteExtension::Name() {
+	return "autocomplete";
 }
 
 } // namespace duckdb
