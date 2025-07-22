@@ -6,7 +6,7 @@ ByNameOrPosition <- 'BY'i 'NAME'i / 'POSITION'i
 InsertTarget <- BaseTableName InsertAlias?
 InsertAlias <- 'AS'i Identifier
 
-ColumnList <- List(Identifier)
+ColumnList <- List(ColId)
 InsertColumnList <- Parens(ColumnList)
 
 InsertValues <- SelectStatement / DefaultValues
@@ -15,13 +15,13 @@ DefaultValues <- 'DEFAULT'i 'VALUES'i
 OnConflictClause <- 'ON'i 'CONFLICT'i OnConflictTarget? OnConflictAction
 
 OnConflictTarget <- OnConflictExpressionTarget / OnConflictIndexTarget
-OnConflictExpressionTarget <- Parens(List(Identifier)) WhereClause?
+OnConflictExpressionTarget <- Parens(List(ColId)) WhereClause?
 OnConflictIndexTarget <- 'ON'i 'CONSTRAINT'i ConstraintName
 
 
 OnConflictAction <- OnConflictUpdate / OnConflictNothing
 
-OnConflictUpdate <- 'DO'i 'UPDATE'i UpdateSetClause WhereClause?
+OnConflictUpdate <- 'DO'i 'UPDATE'i 'SET'i UpdateSetClause WhereClause?
 OnConflictNothing <- 'DO'i 'NOTHING'i
 
 ReturningClause <- 'RETURNING'i TargetList
