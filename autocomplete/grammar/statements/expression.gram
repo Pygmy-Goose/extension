@@ -1,53 +1,63 @@
-ColumnReference <- CatalogQualification? SchemaQualification? TableQualification? ColumnName
-FunctionExpression <- FunctionIdentifier Parens(DistinctOrAll? List(FunctionArgument)? OrderByClause?) WithinGroupClause? FilterClause? ExportClause? OverClause?
+ColumnReference <- CatalogReservedSchemaTableColumnName / SchemaReservedTableColumnName / TableReservedColumnName / ColumnName
+CatalogReservedSchemaTableColumnName <- CatalogQualification ReservedSchemaQualification ReservedTableQualification ReservedColumnName
+SchemaReservedTableColumnName <- SchemaQualification ReservedTableQualification ReservedColumnName
+TableReservedColumnName <- TableQualification ReservedColumnName
+FunctionExpression <- FunctionIdentifier Parens(DistinctOrAll? List(FunctionArgument)? OrderByClause? IgnoreNulls?) WithinGroupClause? FilterClause? ExportClause? OverClause?
 
-FunctionIdentifier <- CatalogQualification? SchemaQualification? FunctionName
+FunctionIdentifier <- CatalogReservedSchemaFunctionName / SchemaReservedFunctionName / FunctionName
+CatalogReservedSchemaFunctionName <- CatalogQualification ReservedSchemaQualification? ReservedFunctionName
+SchemaReservedFunctionName <- SchemaQualification ReservedFunctionName
 
 DistinctOrAll <- 'DISTINCT'i / 'ALL'i
 ExportClause <- 'EXPORT_STATE'i
 WithinGroupClause <- 'WITHIN'i 'GROUP'i Parens(OrderByClause)
 FilterClause <- 'FILTER' Parens('WHERE'i? Expression)
+IgnoreNulls <- ('IGNORE'i 'NULLS'i) / ('RESPECT'i 'NULLS'i)
 
 ParenthesisExpression <- Parens(List(Expression))
 LiteralExpression <- StringLiteral / NumberLiteral / 'NULL'i / 'TRUE'i / 'FALSE'i
 CastExpression <- CastOrTryCast Parens(Expression 'AS'i Type)
 CastOrTryCast <- 'CAST'i / 'TRY_CAST'i
 
-StarExpression <- (Identifier '.')* '*'i ExcludeList? ReplaceList? RenameList?
-ExcludeList <- 'EXCLUDE'i (Parens(List(ColumnReference)) / ColumnReference)
+StarExpression <- (ColId '.')* '*'i ExcludeList? ReplaceList? RenameList?
+ExcludeList <- 'EXCLUDE'i (Parens(List(ExcludeName)) / ExcludeName)
+ExcludeName <- DottedIdentifier / ColIdOrString
 ReplaceList <- 'REPLACE'i (Parens(List(ReplaceEntry)) / ReplaceEntry)
 ReplaceEntry <- Expression 'AS'i ColumnReference
 RenameList <- 'RENAME'i (Parens(List(RenameEntry)) / RenameEntry)
 RenameEntry <- ColumnReference 'AS'i Identifier
 SubqueryExpression <- 'NOT'i? 'EXISTS'i? SubqueryReference
-CaseExpression <- 'CASE'i ColumnReference? CaseWhenThen CaseWhenThen* CaseElse? 'END'i
+CaseExpression <- 'CASE'i Expression? CaseWhenThen CaseWhenThen* CaseElse? 'END'i
 CaseWhenThen <- 'WHEN'i Expression 'THEN'i Expression
 CaseElse <- 'ELSE'i Expression
-TypeLiteral <- Identifier StringLiteral
+TypeLiteral <- ColId StringLiteral
 IntervalLiteral <- 'INTERVAL'i IntervalParameter IntervalUnit?
 IntervalParameter <- StringLiteral / NumberLiteral / Parens(Expression)
-IntervalUnit <- Identifier
+IntervalUnit <- ColId
 FrameClause <- Framing FrameExtent WindowExcludeClause?
 Framing <- 'ROWS'i / 'RANGE'i / 'GROUPS'i
-FrameExtent <- FrameBound / ('BETWEEN'i FrameBound 'AND'i FrameBound)
+FrameExtent <- ('BETWEEN'i FrameBound 'AND'i FrameBound) / FrameBound
 FrameBound <- ('UNBOUNDED'i 'PRECEDING'i) / ('UNBOUNDED'i 'FOLLOWING'i) / ('CURRENT'i 'ROW'i) / (Expression 'PRECEDING'i) / (Expression 'FOLLOWING'i)
 WindowExcludeClause <- 'EXCLUDE'i WindowExcludeElement
 WindowExcludeElement <- ('CURRENT'i 'ROW'i) / 'GROUP'i / 'TIES'i / ('NO'i 'OTHERS'i)
 OverClause <- 'OVER'i WindowFrame
 WindowFrame <- WindowFrameDefinition / Identifier / Parens(Identifier)
-WindowFrameDefinition <- Parens(WindowFrameContents)
+WindowFrameDefinition <- Parens(BaseWindowName? WindowFrameContents) / Parens(WindowFrameContents)
 WindowFrameContents <- WindowPartition? OrderByClause? FrameClause?
+BaseWindowName <- Identifier
 WindowPartition <- 'PARTITION'i 'BY'i List(Expression)
 PrefixExpression <- PrefixOperator Expression
-PrefixOperator <- 'NOT'i / '-' / '+'
-ListExpression <- 'ARRAY'i? '[' List(Expression)? ']'
-StructExpression <- '{' List(StructField) '}'
+PrefixOperator <- 'NOT'i / '-' / '+' / '~'
+ListExpression <- 'ARRAY'i? (BoundedListExpression / SelectStatement)
+BoundedListExpression <- '[' List(Expression)? ']'
+StructExpression <- '{' List(StructField)? '}'
 StructField <- Expression ':'i Expression
 MapExpression <- 'MAP'i StructExpression
 GroupingExpression <- GroupingOrGroupingId Parens(List(Expression))
 GroupingOrGroupingId <- 'GROUPING'i / 'GROUPING_ID'i
-Parameter <- '?' / NumberedParameter
+Parameter <- '?' / NumberedParameter / ColLabelParameter
 NumberedParameter <- '$' NumberLiteral
+ColLabelParameter <- '$' ColLabel
 PositionalExpression <- '#' NumberLiteral
 DefaultExpression <- 'DEFAULT'i
 
@@ -55,6 +65,7 @@ ListComprehensionExpression <- '['i Expression 'FOR'i List(Expression) ListCompr
 ListComprehensionFilter <- 'IF'i Expression
 
 SingleExpression <-
+	LiteralExpression /
 	Parameter /
     SubqueryExpression /
     SpecialFunctionExpression /
@@ -65,14 +76,13 @@ SingleExpression <-
     StarExpression /
     CastExpression /
     GroupingExpression /
+    MapExpression /
     FunctionExpression /
     ColumnReference /
-    LiteralExpression /
     PrefixExpression /
     ListComprehensionExpression /
     ListExpression /
     StructExpression /
-    MapExpression /
     PositionalExpression /
     DefaultExpression
 
@@ -85,7 +95,7 @@ InOperator <- 'NOT'i? 'IN'i
 IsOperator <- 'IS'i 'NOT'i? DistinctFrom?
 DistinctFrom <- 'DISTINCT'i 'FROM'i
 ConjunctionOperator <- 'OR'i / 'AND'i
-ComparisonOperator <-  '=' / '<=' / '>=' / '<' / '>' / '<>' / '!=' / '=='
+ComparisonOperator <- '=' / '<=' / '>=' / '<' / '>' / '<>' / '!=' / '=='
 BetweenOperator <- 'NOT'i? 'BETWEEN'i
 CollateOperator <- 'COLLATE'i
 LambdaOperator <- '->'
@@ -109,7 +119,7 @@ Operator <-
     OperatorLiteral
 
 CastOperator <- '::' Type
-DotOperator <- '.' (FunctionExpression / Identifier)
+DotOperator <- '.' (FunctionExpression / ColLabel)
 NotNull <- 'NOT'i 'NULL'i
 Indirection <- CastOperator / DotOperator / SliceExpression / NotNull / PostfixOperator
 
@@ -117,12 +127,14 @@ BaseExpression <- SingleExpression Indirection*
 Expression <- BaseExpression RecursiveExpression*
 RecursiveExpression <- (Operator Expression)
 SliceExpression <- '[' SliceBound ']'
-SliceBound <- Expression? (':' Expression?)? (':' Expression?)?
+SliceBound <- Expression? (':' (Expression / '-')?)? (':' Expression?)?
 
-SpecialFunctionExpression <- CoalesceExpression / ColumnsExpression / ExtractExpression / NullIfExpression / PositionExpression / RowExpression / SubstringExpression / TrimExpression
+SpecialFunctionExpression <- CoalesceExpression / UnpackExpression / ColumnsExpression / ExtractExpression / LambdaExpression / NullIfExpression / PositionExpression / RowExpression / SubstringExpression / TrimExpression
 CoalesceExpression <- 'COALESCE'i Parens(List(Expression))
+UnpackExpression <- 'UNPACK'i Parens(Expression)
 ColumnsExpression <- '*'? 'COLUMNS'i Parens(Expression)
 ExtractExpression <- 'EXTRACT'i Parens(Expression 'FROM'i Expression)
+LambdaExpression <- 'LAMBDA'i List(ColIdOrString) ':' Expression
 NullIfExpression <- 'NULLIF'i Parens(Expression ',' Expression)
 PositionExpression <- 'POSITION'i Parens(Expression)
 RowExpression <- 'ROW'i Parens(List(Expression))
