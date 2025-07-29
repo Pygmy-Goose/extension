@@ -4,32 +4,33 @@ SetopClause <- ('UNION'i / 'EXCEPT'i / 'INTERSECT'i) DistinctOrAll? ByName?
 ByName <- 'BY'i 'NAME'i
 SelectOrParens <- BaseSelect / Parens(SelectStatement)
 
-BaseSelect <- WithClause? (SimpleSelect / ValuesClause / DescribeStatement / TableStatement / PivotStatement / UnpivotStatement) ResultModifiers
+BaseSelect <- WithClause? (OptionalParensSimpleSelect / ValuesClause / DescribeStatement / TableStatement / PivotStatement / UnpivotStatement) ResultModifiers
 ResultModifiers <- OrderByClause? LimitClause? OffsetClause?
 TableStatement <- 'TABLE' BaseTableName
-
+OptionalParensSimpleSelect <- Parens(SimpleSelect) / SimpleSelect
 SimpleSelect <- SelectFrom WhereClause? GroupByClause? HavingClause? WindowClause? QualifyClause? SampleClause?
 
 SelectFrom <- (SelectClause FromClause?) / (FromClause SelectClause?)
-WithStatement <- Identifier InsertColumnList? 'AS'i Materialized? SubqueryReference
+WithStatement <- ColIdOrString InsertColumnList? UsingKey? 'AS'i Materialized? SubqueryReference
+UsingKey <- 'USING'i 'KEY'i Parens(List(ColId))
 Materialized <- 'NOT'i? 'MATERIALIZED'i
 WithClause <- 'WITH'i Recursive? List(WithStatement)
 Recursive <- 'RECURSIVE'i
 SelectClause <- 'SELECT'i DistinctClause? TargetList
 TargetList <- List(AliasedExpression)
-ColumnAliases <- Parens(List(Identifier))
+ColumnAliases <- Parens(List(ColIdOrString))
 
 DistinctClause <- ('DISTINCT'i DistinctOn?) / 'ALL'i
 DistinctOn <- 'ON'i Parens(List(Expression))
 
 InnerTableRef <- ValuesRef / TableFunction / TableSubquery / BaseTableRef / ParensTableRef
 
-TableRef <- InnerTableRef JoinOrPivot*
+TableRef <- InnerTableRef JoinOrPivot* TableAlias?
 TableSubquery <- Lateral? SubqueryReference TableAlias?
-BaseTableRef <- BaseTableName TableAlias? AtClause?
+BaseTableRef <- TableAliasColon? BaseTableName TableAlias? AtClause?
+TableAliasColon <- ColIdOrString ':'
 ValuesRef <- ValuesClause TableAlias?
-ParensTableRef <- Parens(TableRef)
-
+ParensTableRef <- TableAliasColon? Parens(TableRef)
 
 JoinOrPivot <- JoinClause / TablePivotClause / TableUnpivotClause
 
@@ -43,24 +44,28 @@ PivotTargetList <- Identifier / Parens(TargetList)
 
 Lateral <- 'LATERAL'i
 
-BaseTableName <- CatalogQualification? SchemaQualification? TableName
+BaseTableName <- CatalogReservedSchemaTable / SchemaReservedTable / TableName
+SchemaReservedTable <- SchemaQualification ReservedTableName
+CatalogReservedSchemaTable <- CatalogQualification ReservedSchemaQualification ReservedTableName
 
-TableFunction <- Lateral? QualifiedTableFunction TableFunctionArguments TableAlias?
+TableFunction <- TableFunctionLateralOpt / TableFunctionAliasColon
+TableFunctionLateralOpt <- Lateral? QualifiedTableFunction TableFunctionArguments TableAlias?
+TableFunctionAliasColon <- TableAliasColon QualifiedTableFunction TableFunctionArguments
 QualifiedTableFunction <- CatalogQualification? SchemaQualification? TableFunctionName
 TableFunctionArguments <- Parens(List(FunctionArgument)?)
 FunctionArgument <- NamedParameter / Expression
-NamedParameter <- Identifier NamedParameterAssignment Expression
+NamedParameter <- TypeName NamedParameterAssignment Expression
 NamedParameterAssignment <- ':=' / '=>'
 
-TableAlias <- 'AS'i? Identifier ColumnAliases?
+TableAlias <- 'AS'i? (Identifier / StringLiteral) ColumnAliases?
 
 AtClause <- 'AT'i Parens(AtSpecifier)
 AtSpecifier <- AtUnit '=>' Expression
 AtUnit <- 'VERSION'i / 'TIMESTAMP'i
 
 JoinClause <- RegularJoinClause / JoinWithoutOnClause
-RegularJoinClause <- 'ASOF'i? JoinType? 'JOIN'i InnerTableRef JoinQualifier
-JoinWithoutOnClause <- JoinPrefix 'JOIN'i InnerTableRef
+RegularJoinClause <- 'ASOF'i? JoinType? 'JOIN'i TableRef JoinQualifier
+JoinWithoutOnClause <- JoinPrefix 'JOIN'i TableRef
 JoinQualifier <- OnClause / UsingClause
 OnClause <- 'ON'i Expression
 UsingClause <- 'USING'i Parens(List(ColumnName))
@@ -74,16 +79,18 @@ WhereClause <- 'WHERE'i Expression
 GroupByClause <- 'GROUP'i 'BY'i GroupByExpressions
 HavingClause <- 'HAVING'i Expression
 QualifyClause <- 'QUALIFY'i Expression
-SampleClause <- 'USING'i 'SAMPLE'i SampleEntry
+SampleClause <- (TableSample / UsingSample) SampleEntry
+UsingSample <- 'USING'i 'SAMPLE'i
+TableSample <- 'TABLESAMPLE'i
 WindowClause <- 'WINDOW'i List(WindowDefinition)
 WindowDefinition <- Identifier 'AS'i WindowFrameDefinition
 
-SampleEntry <- SampleEntryCount / SampleEntryFunction RepeatableSample?
+SampleEntry <- SampleEntryFunction / SampleEntryCount
 SampleEntryCount <- SampleCount Parens(SampleProperties)?
-SampleEntryFunction <- SampleFunction? Parens(SampleCount)
-SampleFunction <- Identifier
-SampleProperties <- Identifier (',' NumberLiteral)
-RepeatableSample <- 'REPEATABLE' Parens(NumberLiteral)
+SampleEntryFunction <- SampleFunction? Parens(SampleCount) RepeatableSample?
+SampleFunction <- ColId
+SampleProperties <- ColId (',' NumberLiteral)?
+RepeatableSample <- 'REPEATABLE'i Parens(NumberLiteral)
 
 SampleCount <- Expression SampleUnit?
 SampleUnit <- '%' / 'PERCENT'i / 'ROWS'i
@@ -109,7 +116,7 @@ LimitClause <- 'LIMIT'i LimitValue
 OffsetClause <- 'OFFSET'i LimitValue
 LimitValue <- 'ALL'i / (NumberLiteral 'PERCENT'i) / (Expression '%'?)
 
-AliasedExpression <- Expression ('AS'i? Identifier)?
+AliasedExpression <- (ColId ':' Expression) / (Expression 'AS'i ColLabelOrString) / (Expression Identifier?)
 
 ValuesClause <- 'VALUES'i List(ValuesExpressions)
 ValuesExpressions <- Parens(List(Expression))
